@@ -172,6 +172,25 @@ export default function QuizTake() {
               : 'It starts when the first student begins, and everyone finishes at the same time.'}
           </p>
         )}
+        {quiz.seconds_per_question ? (
+          <div className="flex justify-between"><span className="text-[var(--color-muted)]">Time per question</span><span>{quiz.seconds_per_question} seconds</span></div>
+        ) : null}
+        {(quiz.seconds_per_question || quiz.lock_navigation) && (
+          <p className="text-xs text-[var(--color-warn)] bg-[var(--color-warn-soft)] rounded-lg px-3 py-2">
+            {quiz.seconds_per_question ? 'Each question moves on by itself when its time is up. ' : ''}You cannot go back to earlier questions.
+          </p>
+        )}
+        {quiz.require_seb && (
+          <p className="text-xs text-[var(--color-warn)] bg-[var(--color-warn-soft)] rounded-lg px-3 py-2">
+            This quiz must be taken in Safe Exam Browser on your school computer. It cannot be started from a normal browser or a phone.
+          </p>
+        )}
+        {!quiz.allow_copy && (
+          <p className="text-xs text-[var(--color-muted)]">
+            Leaving the quiz page, or opening other windows or search tools, is recorded and your teacher can see it.
+            {quiz.max_focus_losses ? ` After ${quiz.max_focus_losses} time${quiz.max_focus_losses === 1 ? '' : 's'} your quiz is submitted automatically.` : ''}
+          </p>
+        )}
         <p className="text-xs text-[var(--color-muted)] pt-1">You will see one question at a time and can move back and forward before you submit.</p>
       </div>
 
@@ -246,6 +265,7 @@ function PdfButton({ quizId, attemptId, quizTitle, variant = 'gold' }) {
  * student goes, so a refresh or a dropped connection does not lose them.
  */
 function TakingQuiz({ quiz, attempt, questions, expiresAt, onSubmit, submitting, error }) {
+  const { user } = useAuth();
   const storageKey = attemptKey(attempt.id);
   const [state, setState] = useState(() => {
     try {
@@ -254,13 +274,14 @@ function TakingQuiz({ quiz, attempt, questions, expiresAt, onSubmit, submitting,
         return {
           answers: saved.answers || {},
           selectedIndex: saved.selectedIndex || {},
+          starts: saved.starts || {},
           current: Math.max(0, Math.min(saved.current || 0, questions.length - 1)),
         };
       }
     } catch {
       // unreadable saved answers: start clean
     }
-    return { answers: {}, selectedIndex: {}, current: 0 };
+    return { answers: {}, selectedIndex: {}, starts: {}, current: 0 };
   });
   const { answers, selectedIndex, current } = state;
   const [confirming, setConfirming] = useState(false);
@@ -283,6 +304,118 @@ function TakingQuiz({ quiz, attempt, questions, expiresAt, onSubmit, submitting,
   submitRef.current = onSubmit;
   const onExpire = useCallback(() => submitRef.current(answersRef.current), []);
 
+  // ---- exam security ------------------------------------------------------------------
+  const perQ = Number(quiz.seconds_per_question) || 0;
+  const noBack = Boolean(quiz.lock_navigation) || perQ > 0;
+  const [leaves, setLeaves] = useState(0);
+  const [leaveNotice, setLeaveNotice] = useState(false);
+  const [away, setAway] = useState(false); // the window is not in focus: the quiz is blurred
+  // A faint diagonal watermark with the student's name, so a photo or screenshot of the quiz can be traced back.
+  const watermark = useMemo(() => {
+    const name = String(user?.full_name || '').replace(/[<>&"']/g, '');
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="380" height="230"><text x="190" y="120" text-anchor="middle" transform="rotate(-24 190 115)" font-family="Arial, sans-serif" font-size="22" font-weight="bold" fill="#0B2A33" fill-opacity="0.075">${name}</text></svg>`;
+    return `url("data:image/svg+xml;utf8,${encodeURIComponent(svg)}")`;
+  }, [user]);
+  const [tick, setTick] = useState(Date.now());
+  const lastLeave = useRef(0);
+  const startWidth = useRef(window.innerWidth);
+
+  // While copying is not allowed: no right-click menu (which offers "Search with Google Lens"),
+  // no selecting, copying, dragging, printing, saving or viewing the page source.
+  useEffect(() => {
+    if (allowCopy) return undefined;
+    const inField = (e) => e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT');
+    const blockAlways = (e) => e.preventDefault();
+    const blockOutsideFields = (e) => { if (!inField(e)) e.preventDefault(); };
+    const keys = (e) => {
+      const k = String(e.key).toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      if (e.key === 'F12' || (mod && ['p', 's', 'u'].includes(k)) || (mod && e.shiftKey && ['i', 'j', 'c', 's'].includes(k))) e.preventDefault();
+    };
+    const clearScreenshot = (e) => {
+      if (e.key === 'PrintScreen') navigator.clipboard?.writeText('').catch(() => {});
+    };
+    const style = document.createElement('style');
+    style.textContent = '@media print { body * { display: none !important; } }';
+    document.head.appendChild(style);
+    document.addEventListener('contextmenu', blockAlways);
+    document.addEventListener('copy', blockOutsideFields);
+    document.addEventListener('cut', blockOutsideFields);
+    document.addEventListener('dragstart', blockAlways);
+    document.addEventListener('selectstart', blockOutsideFields);
+    document.addEventListener('keydown', keys);
+    document.addEventListener('keyup', clearScreenshot);
+    return () => {
+      document.head.removeChild(style);
+      document.removeEventListener('contextmenu', blockAlways);
+      document.removeEventListener('copy', blockOutsideFields);
+      document.removeEventListener('cut', blockOutsideFields);
+      document.removeEventListener('dragstart', blockAlways);
+      document.removeEventListener('selectstart', blockOutsideFields);
+      document.removeEventListener('keydown', keys);
+      document.removeEventListener('keyup', clearScreenshot);
+    };
+  }, [allowCopy]);
+
+  // Leaving the quiz page (another tab or window, or a side panel such as Google Lens opening
+  // and squeezing the page) is counted, shown to the student and reported to the teacher.
+  const registerLeave = useCallback(() => {
+    const now = Date.now();
+    if (now - lastLeave.current < 4000) return; // one event per burst
+    lastLeave.current = now;
+    setLeaves((n) => n + 1);
+    setLeaveNotice(true);
+    api
+      .reportFocusLoss(quiz.id, attempt.id)
+      .then((r) => { if (r.exceeded) submitRef.current(answersRef.current); })
+      .catch(() => {});
+  }, [quiz.id, attempt.id]);
+
+  useEffect(() => {
+    if (allowCopy) return undefined; // open-book quizzes expect people to leave the page
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const onVisibility = () => {
+      if (document.hidden) { setAway(true); registerLeave(); } else setAway(false);
+    };
+    const onBlur = () => { setAway(true); registerLeave(); };
+    const onFocus = () => setAway(false);
+    const onResize = () => {
+      if (coarse) return; // phones change size when rotated
+      if (window.innerWidth < startWidth.current * 0.88) registerLeave();
+      else startWidth.current = Math.max(startWidth.current, window.innerWidth);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [allowCopy, registerLeave]);
+
+  // Per-question timer: the clock for a question starts when it first appears (and survives a
+  // refresh), and when it runs out the quiz moves on, or submits after the last question.
+  useEffect(() => {
+    if (!perQ) return undefined;
+    const id = setInterval(() => setTick(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [perQ]);
+  useEffect(() => {
+    if (perQ && state.starts?.[current] === undefined) {
+      setState((s) => ({ ...s, starts: { ...(s.starts || {}), [current]: Date.now() } }));
+    }
+  }, [perQ, current, state.starts]);
+  const qStart = state.starts?.[current];
+  const qRemaining = perQ ? (qStart ? Math.max(0, perQ - Math.floor((tick - qStart) / 1000)) : perQ) : null;
+  useEffect(() => {
+    if (!perQ || !qStart || tick - qStart < perQ * 1000) return;
+    if (current >= questions.length - 1) submitRef.current(answersRef.current);
+    else setState((s) => ({ ...s, current: Math.min(s.current + 1, questions.length - 1) }));
+  }, [tick]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const total = questions.length;
   const q = questions[current];
   const isAnswered = (question) => String(answers[question.id] ?? '').trim() !== '';
@@ -290,6 +423,7 @@ function TakingQuiz({ quiz, attempt, questions, expiresAt, onSubmit, submitting,
   const unanswered = questions.map((x, i) => (isAnswered(x) ? null : i + 1)).filter(Boolean);
 
   const go = (i) => {
+    if (noBack && i < current) return; // earlier questions are locked
     setConfirming(false);
     setState((s) => ({ ...s, current: Math.max(0, Math.min(i, total - 1)) }));
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -302,7 +436,8 @@ function TakingQuiz({ quiz, attempt, questions, expiresAt, onSubmit, submitting,
   const isLast = current === total - 1;
 
   return (
-    <div className={`space-y-5 max-w-2xl ${allowCopy ? '' : 'select-none'}`} onCopy={guard} onCut={guard} onContextMenu={guard} onDragStart={guard}>
+    <div className={`space-y-5 max-w-2xl ${allowCopy ? '' : 'select-none'} ${away && !allowCopy ? 'blur-xl' : ''}`} onCopy={guard} onCut={guard} onContextMenu={guard} onDragStart={guard}>
+      {!allowCopy && <div aria-hidden="true" data-watermark="true" className="fixed inset-0 z-40 pointer-events-none" style={{ backgroundImage: watermark }} />}
       <div className="sticky top-0 z-10 bg-[var(--color-bg)] pt-2 pb-3 -mx-1 px-1 space-y-2">
         <div className="flex items-center justify-between gap-3">
           <h1 className="font-display text-lg sm:text-xl text-[var(--color-navy)] truncate">{quiz.title}</h1>
@@ -316,7 +451,12 @@ function TakingQuiz({ quiz, attempt, questions, expiresAt, onSubmit, submitting,
         )}
         <div className="flex items-center justify-between text-xs text-[var(--color-muted)]">
           <span className="font-medium text-[var(--color-ink-soft)]">Question {current + 1} of {total}</span>
-          <span>{answeredCount} of {total} answered</span>
+          <span className="flex items-center gap-3">
+            {perQ > 0 && (
+              <span className={`font-semibold tabular-nums ${qRemaining <= 10 ? 'text-[var(--color-bad)]' : 'text-[var(--color-navy)]'}`}>{qRemaining}s for this question</span>
+            )}
+            <span>{answeredCount} of {total} answered</span>
+          </span>
         </div>
         <div className="h-1.5 rounded-full bg-[var(--color-line)] overflow-hidden">
           <div className="h-full bg-[var(--color-gold)] transition-all" style={{ width: `${((current + 1) / total) * 100}%` }} />
@@ -324,6 +464,16 @@ function TakingQuiz({ quiz, attempt, questions, expiresAt, onSubmit, submitting,
       </div>
 
       {error && <p className="text-sm text-[var(--color-bad)] bg-[var(--color-bad-soft)] rounded-lg px-3 py-2">{error}</p>}
+
+      {leaveNotice && (
+        <div className="bg-[var(--color-warn-soft)] border border-[var(--color-warn)] text-[var(--color-warn)] rounded-xl px-4 py-3 text-sm flex items-start justify-between gap-3">
+          <p>
+            <span className="font-semibold">You left the quiz page.</span> This has been recorded for your teacher ({leaves} time{leaves === 1 ? '' : 's'}).
+            {quiz.max_focus_losses ? ` After ${quiz.max_focus_losses} time${quiz.max_focus_losses === 1 ? '' : 's'} your quiz is submitted automatically.` : ''}
+          </p>
+          <button type="button" onClick={() => setLeaveNotice(false)} className="text-xs font-medium underline shrink-0">Dismiss</button>
+        </div>
+      )}
 
       {readOnly ? (
         <ReadOnlyView questions={questions} title={quiz.title} />
@@ -371,7 +521,7 @@ function TakingQuiz({ quiz, attempt, questions, expiresAt, onSubmit, submitting,
       </div>
 
       <div className="flex items-center justify-between gap-3">
-        <Button variant="outline" onClick={() => go(current - 1)} disabled={current === 0}>← Previous</Button>
+        {noBack ? <span /> : <Button variant="outline" onClick={() => go(current - 1)} disabled={current === 0}>← Previous</Button>}
         {isLast ? (
           <Button variant="gold" onClick={() => setConfirming(true)} disabled={submitting}>Finish and submit</Button>
         ) : (
@@ -391,12 +541,12 @@ function TakingQuiz({ quiz, attempt, questions, expiresAt, onSubmit, submitting,
           <div className="flex gap-2 flex-wrap">
             <Button variant="accent" onClick={() => onSubmit(answers)} disabled={submitting}>{submitting ? 'Submitting...' : 'Yes, submit my quiz'}</Button>
             <Button variant="outline" onClick={() => setConfirming(false)} disabled={submitting}>Go back and check</Button>
-            {unanswered.length > 0 && <Button variant="ghost" onClick={() => go(unanswered[0] - 1)} disabled={submitting}>Take me to question {unanswered[0]}</Button>}
+            {unanswered.length > 0 && !noBack && <Button variant="ghost" onClick={() => go(unanswered[0] - 1)} disabled={submitting}>Take me to question {unanswered[0]}</Button>}
           </div>
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border border-[var(--color-line)] p-4">
+      <div className={`bg-white rounded-2xl border border-[var(--color-line)] p-4 ${noBack ? 'hidden' : ''}`}>
         <p className="text-xs font-medium text-[var(--color-muted)] mb-2">Jump to a question</p>
         <div className="flex flex-wrap gap-1.5">
           {questions.map((x, i) => (

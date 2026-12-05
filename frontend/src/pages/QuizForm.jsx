@@ -25,6 +25,10 @@ export default function QuizForm() {
     shuffle_questions: true,
     allow_copy: false,
     shared_timer: false,
+    seconds_per_question: '',
+    lock_navigation: false,
+    max_focus_losses: '',
+    require_seb: false,
     status: 'draft',
   });
   const [locked, setLocked] = useState(false); // true once students have attempted it: questions can no longer change
@@ -59,6 +63,10 @@ export default function QuizForm() {
             shuffle_questions: Boolean(d.quiz.shuffle_questions),
             allow_copy: Boolean(d.quiz.allow_copy),
             shared_timer: Boolean(d.quiz.shared_timer),
+            seconds_per_question: d.quiz.seconds_per_question || '',
+            lock_navigation: Boolean(d.quiz.lock_navigation),
+            max_focus_losses: d.quiz.max_focus_losses || '',
+            require_seb: Boolean(d.quiz.require_seb),
             status: d.quiz.status,
           });
           setLocked(Boolean(d.has_attempts));
@@ -113,6 +121,10 @@ export default function QuizForm() {
       max_attempts: form.unlimited_attempts ? null : Number(form.max_attempts),
       shuffle_questions: form.shuffle_questions,
       allow_copy: form.allow_copy,
+      seconds_per_question: form.seconds_per_question ? Number(form.seconds_per_question) : null,
+      lock_navigation: form.lock_navigation,
+      max_focus_losses: form.max_focus_losses ? Number(form.max_focus_losses) : null,
+      require_seb: form.require_seb,
       shared_timer: Boolean(form.shared_timer) && Boolean(form.time_limit_minutes),
       status: publish ? 'published' : 'draft',
       ...(locked ? {} : { questions }),
@@ -243,6 +255,39 @@ export default function QuizForm() {
               <span className="block text-sm font-medium text-[var(--color-ink)]">Read-only copy mode</span>
               <span className="block text-xs text-[var(--color-muted)] mt-0.5">
                 Students can switch to a read-only view that shows every question with its answer choices, and copy them (for example to answer in another document). The correct answers are never shown. When this is off, copying and selecting the quiz text is blocked.
+              </span>
+            </span>
+          </label>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-[var(--color-line)] p-5 space-y-4">
+          <div>
+            <p className="text-sm font-medium text-[var(--color-ink)]">Exam security (optional)</p>
+            <p className="text-xs text-[var(--color-muted)] mt-0.5">
+              Tools to discourage looking answers up. No website can fully stop a student photographing the screen or using a search tool from the browser's own toolbar, so for important exams also supervise the room.
+            </p>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Field label="Seconds per question" hint="Leave empty for no per-question limit. Questions move on by themselves and students cannot go back.">
+              <Input type="number" min="5" max="600" value={form.seconds_per_question} onChange={(e) => setForm({ ...form, seconds_per_question: e.target.value })} placeholder="For example 30" />
+            </Field>
+            <Field label="Submit automatically after leaving the page" hint="Counts switching tabs or windows and opening side panels such as Google Lens. Leave empty to only record it.">
+              <Input type="number" min="1" max="20" value={form.max_focus_losses} onChange={(e) => setForm({ ...form, max_focus_losses: e.target.value })} placeholder="For example 3 times" />
+            </Field>
+          </div>
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" checked={form.lock_navigation} onChange={(e) => setForm({ ...form, lock_navigation: e.target.checked })} className="accent-[var(--color-navy)] mt-1 w-4 h-4" />
+            <span>
+              <span className="block text-sm font-medium text-[var(--color-ink)]">Do not let students go back to earlier questions</span>
+              <span className="block text-xs text-[var(--color-muted)] mt-0.5">Always on when a per-question time is set.</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" checked={form.require_seb} onChange={(e) => setForm({ ...form, require_seb: e.target.checked })} className="accent-[var(--color-navy)] mt-1 w-4 h-4" />
+            <span>
+              <span className="block text-sm font-medium text-[var(--color-ink)]">Require Safe Exam Browser</span>
+              <span className="block text-xs text-[var(--color-muted)] mt-0.5">
+                The quiz can only be started from Safe Exam Browser, a free lockdown browser that blocks screenshots, snipping tools, Google Lens and other programs. Install it on your school computers first, or students will not be able to start the quiz. Phones cannot use it.
               </span>
             </span>
           </label>

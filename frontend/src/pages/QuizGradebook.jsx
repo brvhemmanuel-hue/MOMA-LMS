@@ -86,6 +86,7 @@ export default function QuizGradebook() {
                 <th className="px-3 py-2.5 font-medium">Attempts</th>
                 <th className="px-3 py-2.5 font-medium">Best score</th>
                 <th className="px-3 py-2.5 font-medium">Status</th>
+                <th className="px-3 py-2.5 font-medium" title="Times the student left the quiz page during the quiz">Left page</th>
                 <th className="px-5 py-2.5 font-medium text-right">Action</th>
               </tr>
             </thead>
@@ -107,6 +108,13 @@ export default function QuizGradebook() {
                         <Badge tone="warn">Pending grading</Badge>
                       ) : (
                         <Badge tone="good">Graded</Badge>
+                      )}
+                    </td>
+                    <td className="px-3 py-3">
+                      {attempts === 0 ? '-' : Number(s.page_leaves) > 0 ? (
+                        <Badge tone={Number(s.page_leaves) >= 3 ? 'bad' : 'warn'}>{s.page_leaves} time{Number(s.page_leaves) === 1 ? '' : 's'}</Badge>
+                      ) : (
+                        <span className="text-[var(--color-muted)]">0</span>
                       )}
                     </td>
                     <td className="px-5 py-3 text-right">

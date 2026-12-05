@@ -24,6 +24,7 @@ router.post('/:id/reset-timer', requireRole('teacher', 'admin'), asyncHandler(ct
 router.post('/:id/attempts', requireRole('student'), asyncHandler(attempts.startAttempt));
 router.post('/:id/attempts/submit', requireRole('student'), asyncHandler(attempts.submitAttempt));
 router.get('/:id/attempts/mine', requireRole('student'), asyncHandler(attempts.myAttempts));
+router.post('/:id/attempts/:attemptId/focus-loss', requireRole('student'), asyncHandler(attempts.reportFocusLoss));
 router.get('/:id/attempts/:attemptId/pdf', requireRole('student'), asyncHandler(attempts.attemptPdf));
 router.get('/:id/attempts/export', requireRole('teacher', 'admin'), asyncHandler(attempts.exportGradebook));
 router.get('/:id/attempts/student/:studentId', requireRole('teacher', 'admin'), asyncHandler(attempts.studentAttemptDetail));

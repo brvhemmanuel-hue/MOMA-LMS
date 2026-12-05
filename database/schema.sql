@@ -62,6 +62,10 @@ create table if not exists quizzes (
   allow_copy boolean not null default false,         -- students can switch to a read-only view and copy the questions
   shared_timer boolean not null default false,       -- one clock for everyone: it starts when the first student begins
   timer_started_at timestamptz,                      -- when that shared clock started (null = not running)
+  seconds_per_question integer,                      -- optional time limit for each question (null = off); implies no going back
+  lock_navigation boolean not null default false,    -- students cannot go back to earlier questions
+  max_focus_losses integer,                          -- auto-submit after this many times leaving the quiz page (null = only record it)
+  require_seb boolean not null default false,        -- the quiz can only be started from Safe Exam Browser (blocks screenshots, snipping tools and Google Lens)
   status text not null default 'draft' check (status in ('draft', 'published')),
   created_at timestamptz not null default now()
 );
@@ -85,6 +89,7 @@ create table if not exists quiz_attempts (
   attempt_number integer not null default 1,
   started_at timestamptz not null default now(),
   deadline_at timestamptz,             -- when this attempt must be finished (null = untimed)
+  focus_losses integer not null default 0, -- times the student left the quiz page during this attempt
   submitted_at timestamptz,
   score numeric(6,2),
   max_score numeric(6,2),

@@ -127,12 +127,28 @@ function validateQuestions(questions) {
   return null;
 }
 
+/** Reads and checks the exam-security options. Empty means "off". */
+function readSecurity(body) {
+  const toInt = (v) => (v === undefined || v === null || v === '' ? null : Number(v));
+  const seconds = toInt(body.seconds_per_question);
+  const maxLosses = toInt(body.max_focus_losses);
+  if (seconds !== null && (!Number.isInteger(seconds) || seconds < 5 || seconds > 600)) {
+    return { error: 'Seconds per question must be a whole number from 5 to 600.' };
+  }
+  if (maxLosses !== null && (!Number.isInteger(maxLosses) || maxLosses < 1 || maxLosses > 20)) {
+    return { error: 'The number of times a student may leave the page must be from 1 to 20.' };
+  }
+  return { seconds, maxLosses };
+}
+
 async function createQuiz(req, res) {
   const { title, description, class_id, time_limit_minutes, available_from, available_until, max_attempts, shuffle_questions, allow_copy, shared_timer, status, questions } = req.body;
 
   if (shared_timer && !(Number(time_limit_minutes) > 0)) {
     return res.status(400).json({ error: 'Set a time limit before sharing one clock between students.' });
   }
+  const security = readSecurity(req.body);
+  if (security.error) return res.status(400).json({ error: security.error });
   if (!title || !title.trim()) return res.status(400).json({ error: 'Title is required' });
   if (!class_id) return res.status(400).json({ error: 'class_id is required' });
 
@@ -146,8 +162,8 @@ async function createQuiz(req, res) {
   try {
     const result = await withTransaction(async (client) => {
       const quizRows = await client.query(
-        `insert into quizzes (title, description, class_id, teacher_id, time_limit_minutes, available_from, available_until, max_attempts, shuffle_questions, allow_copy, shared_timer, status)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        `insert into quizzes (title, description, class_id, teacher_id, time_limit_minutes, available_from, available_until, max_attempts, shuffle_questions, allow_copy, shared_timer, seconds_per_question, lock_navigation, max_focus_losses, require_seb, status)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
          returning *`,
         [
           title.trim(),
@@ -161,6 +177,10 @@ async function createQuiz(req, res) {
           Boolean(shuffle_questions),
           Boolean(allow_copy),
           Boolean(shared_timer),
+          security.seconds,
+          Boolean(req.body.lock_navigation),
+          security.maxLosses,
+          Boolean(req.body.require_seb),
           status === 'published' ? 'published' : 'draft',
         ]
       );
@@ -203,6 +223,9 @@ async function updateQuiz(req, res) {
 
   const { title, description, time_limit_minutes, available_from, available_until, max_attempts, shuffle_questions, allow_copy, shared_timer, status, questions } = req.body;
 
+  const security = readSecurity(req.body);
+  if (security.error) return res.status(400).json({ error: security.error });
+
   const effectiveLimit = time_limit_minutes !== undefined ? time_limit_minutes : existing.time_limit_minutes;
   const effectiveShared = shared_timer !== undefined ? Boolean(shared_timer) : existing.shared_timer;
   if (effectiveShared && !(Number(effectiveLimit) > 0)) {
@@ -232,6 +255,10 @@ async function updateQuiz(req, res) {
   if (shuffle_questions !== undefined) update.shuffle_questions = Boolean(shuffle_questions);
   if (allow_copy !== undefined) update.allow_copy = Boolean(allow_copy);
   if (shared_timer !== undefined) update.shared_timer = Boolean(shared_timer);
+  if (req.body.seconds_per_question !== undefined) update.seconds_per_question = security.seconds;
+  if (req.body.lock_navigation !== undefined) update.lock_navigation = Boolean(req.body.lock_navigation);
+  if (req.body.max_focus_losses !== undefined) update.max_focus_losses = security.maxLosses;
+  if (req.body.require_seb !== undefined) update.require_seb = Boolean(req.body.require_seb);
   // Changing the time limit or switching the shared clock on or off starts the clock afresh.
   if ((shared_timer !== undefined && Boolean(shared_timer) !== existing.shared_timer) ||
       (time_limit_minutes !== undefined && (time_limit_minutes || null) !== existing.time_limit_minutes)) {

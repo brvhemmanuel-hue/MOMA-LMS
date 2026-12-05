@@ -41,6 +41,15 @@ async function startAttempt(req, res) {
     return res.status(403).json({ error: 'This quiz is not available to you' });
   }
 
+  // A quiz can be limited to Safe Exam Browser, the lockdown browser that blocks screenshots,
+  // snipping tools and Google Lens. SEB adds "SEB/<version>" to its user agent. This is a basic
+  // check that a technical student could imitate; it works best together with a supervised room.
+  if (quiz.require_seb && !/\bSEB\/\d/i.test(req.headers['user-agent'] || '')) {
+    return res.status(403).json({
+      error: 'This quiz must be taken in Safe Exam Browser. Please open it from the Safe Exam Browser on your school computer.',
+    });
+  }
+
   const existingAttempts = await query(
     'select * from quiz_attempts where quiz_id = $1 and student_id = $2 order by attempt_number desc',
     [req.params.id, req.user.id]
@@ -211,6 +220,7 @@ async function gradebook(req, res) {
             count(qa.id) as attempts_used,
             max(qa.score) as best_score,
             max(qa.max_score) as max_score,
+            max(qa.focus_losses) as page_leaves,
             bool_or(qa.status = 'submitted') as has_pending_grading,
             max(qa.submitted_at) as last_submitted_at
      from users u
@@ -287,6 +297,7 @@ async function exportGradebook(req, res) {
             count(qa.id) as attempts_used,
             max(qa.score) as best_score,
             max(qa.max_score) as max_score,
+            max(qa.focus_losses) as page_leaves,
             bool_or(qa.status = 'submitted') as has_pending_grading
      from users u
      left join quiz_attempts qa on qa.student_id = u.id and qa.quiz_id = $1
@@ -307,13 +318,14 @@ async function exportGradebook(req, res) {
       attempted ? Number(s.max_score) : '-',
       pct,
       !attempted ? 'Not attempted' : s.has_pending_grading ? 'Pending grading' : 'Graded',
+      attempted ? Number(s.page_leaves || 0) : '-',
     ];
   });
 
   const buffer = await generateGradebookExcel({
     title: `${quiz.title} - Results`,
     subtitle: `${quiz.class_name} - generated ${new Date().toLocaleString()}`,
-    columns: ['Student Name', 'Email', 'Attempts Used', 'Best Score', 'Max Score', 'Percentage', 'Status'],
+    columns: ['Student Name', 'Email', 'Attempts Used', 'Best Score', 'Max Score', 'Percentage', 'Status', 'Times left quiz page'],
     rows,
   });
 
@@ -403,5 +415,28 @@ async function attemptPdf(req, res) {
   res.send(pdf);
 }
 
+/**
+ * The student's browser reports each time they leave the quiz page (switch tab or window,
+ * or open a side panel such as Google Lens). The count is kept on the attempt for the teacher,
+ * and the answer says whether the teacher's limit has been reached (the browser then submits).
+ */
+async function reportFocusLoss(req, res) {
+  const { id: quizId, attemptId } = req.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(attemptId)) {
+    return res.status(404).json({ error: 'Attempt not found' });
+  }
+  const rows = await query(
+    `update quiz_attempts a set focus_losses = a.focus_losses + 1
+     from quizzes q
+     where a.id = $1 and a.quiz_id = $2 and a.student_id = $3 and a.status = 'in_progress' and q.id = a.quiz_id
+     returning a.focus_losses as count, q.max_focus_losses as "limit"`,
+    [attemptId, quizId, req.user.id]
+  );
+  if (!rows[0]) return res.status(404).json({ error: 'Attempt not found' });
+  const { count, limit } = rows[0];
+  res.json({ count, limit, exceeded: Boolean(limit && count >= limit) });
+}
+
 module.exports = {
+  reportFocusLoss,
   attemptPdf, startAttempt, submitAttempt, myAttempts, gradebook, gradeAnswer, exportGradebook, studentAttemptDetail };
