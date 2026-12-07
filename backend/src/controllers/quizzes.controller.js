@@ -162,8 +162,8 @@ async function createQuiz(req, res) {
   try {
     const result = await withTransaction(async (client) => {
       const quizRows = await client.query(
-        `insert into quizzes (title, description, class_id, teacher_id, time_limit_minutes, available_from, available_until, max_attempts, shuffle_questions, allow_copy, shared_timer, seconds_per_question, lock_navigation, max_focus_losses, require_seb, status)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        `insert into quizzes (title, description, class_id, teacher_id, time_limit_minutes, available_from, available_until, max_attempts, shuffle_questions, allow_copy, shared_timer, seconds_per_question, lock_navigation, max_focus_losses, require_seb, watermark, status)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
          returning *`,
         [
           title.trim(),
@@ -181,6 +181,7 @@ async function createQuiz(req, res) {
           Boolean(req.body.lock_navigation),
           security.maxLosses,
           Boolean(req.body.require_seb),
+          Boolean(req.body.watermark),
           status === 'published' ? 'published' : 'draft',
         ]
       );
@@ -259,6 +260,7 @@ async function updateQuiz(req, res) {
   if (req.body.lock_navigation !== undefined) update.lock_navigation = Boolean(req.body.lock_navigation);
   if (req.body.max_focus_losses !== undefined) update.max_focus_losses = security.maxLosses;
   if (req.body.require_seb !== undefined) update.require_seb = Boolean(req.body.require_seb);
+  if (req.body.watermark !== undefined) update.watermark = Boolean(req.body.watermark);
   // Changing the time limit or switching the shared clock on or off starts the clock afresh.
   if ((shared_timer !== undefined && Boolean(shared_timer) !== existing.shared_timer) ||
       (time_limit_minutes !== undefined && (time_limit_minutes || null) !== existing.time_limit_minutes)) {

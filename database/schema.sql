@@ -66,6 +66,7 @@ create table if not exists quizzes (
   lock_navigation boolean not null default false,    -- students cannot go back to earlier questions
   max_focus_losses integer,                          -- auto-submit after this many times leaving the quiz page (null = only record it)
   require_seb boolean not null default false,        -- the quiz can only be started from Safe Exam Browser (blocks screenshots, snipping tools and Google Lens)
+  watermark boolean not null default false,          -- print each student's name faintly across the quiz so a leaked photo can be traced
   status text not null default 'draft' check (status in ('draft', 'published')),
   created_at timestamptz not null default now()
 );

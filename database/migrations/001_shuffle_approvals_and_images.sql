@@ -25,3 +25,4 @@ alter table quizzes add column if not exists lock_navigation boolean not null de
 alter table quizzes add column if not exists max_focus_losses integer;
 alter table quiz_attempts add column if not exists focus_losses integer not null default 0;
 alter table quizzes add column if not exists require_seb boolean not null default false;
+alter table quizzes add column if not exists watermark boolean not null default false;

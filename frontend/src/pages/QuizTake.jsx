@@ -437,7 +437,7 @@ function TakingQuiz({ quiz, attempt, questions, expiresAt, onSubmit, submitting,
 
   return (
     <div className={`space-y-5 max-w-2xl ${allowCopy ? '' : 'select-none'} ${away && !allowCopy ? 'blur-xl' : ''}`} onCopy={guard} onCut={guard} onContextMenu={guard} onDragStart={guard}>
-      {!allowCopy && <div aria-hidden="true" data-watermark="true" className="fixed inset-0 z-40 pointer-events-none" style={{ backgroundImage: watermark }} />}
+      {quiz.watermark && <div aria-hidden="true" data-watermark="true" className="fixed inset-0 z-40 pointer-events-none" style={{ backgroundImage: watermark }} />}
       <div className="sticky top-0 z-10 bg-[var(--color-bg)] pt-2 pb-3 -mx-1 px-1 space-y-2">
         <div className="flex items-center justify-between gap-3">
           <h1 className="font-display text-lg sm:text-xl text-[var(--color-navy)] truncate">{quiz.title}</h1>

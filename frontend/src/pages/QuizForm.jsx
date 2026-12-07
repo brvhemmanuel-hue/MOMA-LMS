@@ -29,6 +29,7 @@ export default function QuizForm() {
     lock_navigation: false,
     max_focus_losses: '',
     require_seb: false,
+    watermark: false,
     status: 'draft',
   });
   const [locked, setLocked] = useState(false); // true once students have attempted it: questions can no longer change
@@ -67,6 +68,7 @@ export default function QuizForm() {
             lock_navigation: Boolean(d.quiz.lock_navigation),
             max_focus_losses: d.quiz.max_focus_losses || '',
             require_seb: Boolean(d.quiz.require_seb),
+            watermark: Boolean(d.quiz.watermark),
             status: d.quiz.status,
           });
           setLocked(Boolean(d.has_attempts));
@@ -125,6 +127,7 @@ export default function QuizForm() {
       lock_navigation: form.lock_navigation,
       max_focus_losses: form.max_focus_losses ? Number(form.max_focus_losses) : null,
       require_seb: form.require_seb,
+      watermark: form.watermark,
       shared_timer: Boolean(form.shared_timer) && Boolean(form.time_limit_minutes),
       status: publish ? 'published' : 'draft',
       ...(locked ? {} : { questions }),
@@ -288,6 +291,15 @@ export default function QuizForm() {
               <span className="block text-sm font-medium text-[var(--color-ink)]">Require Safe Exam Browser</span>
               <span className="block text-xs text-[var(--color-muted)] mt-0.5">
                 The quiz can only be started from Safe Exam Browser, a free lockdown browser that blocks screenshots, snipping tools, Google Lens and other programs. Install it on your school computers first, or students will not be able to start the quiz. Phones cannot use it.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3 cursor-pointer">
+            <input type="checkbox" checked={form.watermark} onChange={(e) => setForm({ ...form, watermark: e.target.checked })} className="accent-[var(--color-navy)] mt-1 w-4 h-4" />
+            <span>
+              <span className="block text-sm font-medium text-[var(--color-ink)]">Show each student's name as a watermark</span>
+              <span className="block text-xs text-[var(--color-muted)] mt-0.5">
+                The student's name is printed faintly across the quiz, so a photo or screenshot that gets shared can be traced back to them. It does not stop anyone searching, and it can be slightly distracting to read over, so it suits important tests more than everyday classwork.
               </span>
             </span>
           </label>
